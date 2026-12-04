@@ -955,6 +955,8 @@ void QmlBackend::startSession(bool emit_session_changed)
         emit sessionChanged(session);
 
     sleep_inhibit->inhibit();
+    if (settings->GetKeepScreenAwake())
+        sleep_inhibit->inhibitScreenSaver();
 }
 
 void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)

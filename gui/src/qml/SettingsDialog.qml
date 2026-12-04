@@ -549,6 +549,30 @@ DialogView {
 
                         Label {
                             Layout.alignment: Qt.AlignRight
+                            text: qsTr("Keep Screen Awake:")
+                            visible: typeof Chiaki.settings.keepScreenAwake !== "undefined"
+                        }
+
+                        C.CheckBox {
+                            text: qsTr("Block screensaver and screen lock while streaming")
+                            checked: {
+                                if(typeof Chiaki.settings.keepScreenAwake !== "undefined")
+                                    Chiaki.settings.keepScreenAwake
+                                else
+                                    false
+                            }
+                            onToggled: Chiaki.settings.keepScreenAwake = checked
+                            visible: typeof Chiaki.settings.keepScreenAwake !== "undefined"
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("(Unchecked)")
+                            visible: typeof Chiaki.settings.keepScreenAwake !== "undefined"
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
                             text: qsTr("Audio/Video:")
                         }
 

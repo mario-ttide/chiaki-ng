@@ -285,6 +285,9 @@ class Settings : public QObject
 		bool GetStartMicUnmuted() const          { return settings.value("settings/start_mic_unmuted", false).toBool(); }
 		void SetStartMicUnmuted(bool unmuted) { return settings.setValue("settings/start_mic_unmuted", unmuted); }
 
+		bool GetKeepScreenAwake() const          { return settings.value("settings/keep_screen_awake", false).toBool(); }
+		void SetKeepScreenAwake(bool enabled)    { settings.setValue("settings/keep_screen_awake", enabled); }
+
 #ifdef CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 		bool GetVerticalDeckEnabled() const       { return settings.value("settings/gyro_inverted", false).toBool(); }
 		void SetVerticalDeckEnabled(bool enabled) { settings.setValue("settings/gyro_inverted", enabled); }

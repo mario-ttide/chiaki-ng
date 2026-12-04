@@ -25,6 +25,9 @@ class QmlSettings : public QObject
 #endif
     Q_PROPERTY(bool buttonsByPosition READ buttonsByPosition WRITE setButtonsByPosition NOTIFY buttonsByPositionChanged)
     Q_PROPERTY(bool startMicUnmuted READ startMicUnmuted WRITE setStartMicUnmuted NOTIFY startMicUnmutedChanged)
+#ifdef CHIAKI_HAVE_DBUS
+    Q_PROPERTY(bool keepScreenAwake READ keepScreenAwake WRITE setKeepScreenAwake NOTIFY keepScreenAwakeChanged)
+#endif
 #ifdef CHIAKI_GUI_ENABLE_SPEEX
     Q_PROPERTY(bool speechProcessing READ speechProcessing WRITE setSpeechProcessing NOTIFY speechProcessingChanged)
     Q_PROPERTY(int noiseSuppressLevel READ noiseSuppressLevel WRITE setNoiseSuppressLevel NOTIFY noiseSuppressLevelChanged)
@@ -230,6 +233,11 @@ public:
 
     bool startMicUnmuted() const;
     void setStartMicUnmuted(bool startMicUnmuted);
+
+#ifdef CHIAKI_HAVE_DBUS
+    bool keepScreenAwake() const;
+    void setKeepScreenAwake(bool keepScreenAwake);
+#endif
 
 #ifdef CHIAKI_GUI_ENABLE_SPEEX
     bool speechProcessing() const;
@@ -625,6 +633,9 @@ signals:
     void buttonsByPositionChanged();
     void allowJoystickBackgroundEventsChanged();
     void startMicUnmutedChanged();
+#ifdef CHIAKI_HAVE_DBUS
+    void keepScreenAwakeChanged();
+#endif
 #ifdef CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
     void verticalDeckChanged();
     void steamDeckHapticsChanged();

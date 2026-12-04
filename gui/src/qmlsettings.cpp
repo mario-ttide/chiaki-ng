@@ -323,6 +323,19 @@ void QmlSettings::setStartMicUnmuted(bool startMicUnmuted)
     emit startMicUnmutedChanged();
 }
 
+#ifdef CHIAKI_HAVE_DBUS
+bool QmlSettings::keepScreenAwake() const
+{
+    return settings->GetKeepScreenAwake();
+}
+
+void QmlSettings::setKeepScreenAwake(bool keepScreenAwake)
+{
+    settings->SetKeepScreenAwake(keepScreenAwake);
+    emit keepScreenAwakeChanged();
+}
+#endif
+
 #if CHIAKI_GUI_ENABLE_SPEEX
 bool QmlSettings::speechProcessing() const
 {
@@ -1897,6 +1910,9 @@ void QmlSettings::refreshAllKeys()
     emit buttonsByPositionChanged();
     emit allowJoystickBackgroundEventsChanged();
     emit startMicUnmutedChanged();
+#ifdef CHIAKI_HAVE_DBUS
+    emit keepScreenAwakeChanged();
+#endif
     emit showStreamStatsChanged();
     emit streamerModeChanged();
 #ifdef CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE

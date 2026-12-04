@@ -2,6 +2,8 @@
 
 #include <QObject>
 
+#include <optional>
+
 class SystemdInhibit : public QObject
 {
     Q_OBJECT
@@ -11,6 +13,7 @@ public:
 
     void inhibit();
     void simulateUserActivity();
+    void inhibitScreenSaver();
     void release();
 
 signals:
@@ -21,9 +24,14 @@ private slots:
     void login1PrepareForSleep(bool start);
 
 private:
+    void uninhibitScreenSaver();
+
     QString who;
     QString why;
     QString what;
     QString mode;
     int fd = -1;
+    std::optional<uint> screensaver_cookie;
+    bool screensaver_wanted = false;
+    bool screensaver_pending = false;
 };
