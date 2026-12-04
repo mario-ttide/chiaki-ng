@@ -19,6 +19,11 @@ jobs:
     - name: generate release notes
       working-directory: ${{ github.workspace }}
       run: |
+        if [ "$GITHUB_REPOSITORY" != chiaki-ng/chiaki-ng ]; then
+          # Flathub, Homebrew, winget and chocolatey ship upstream's builds, not a fork's
+          awk '/^## Where to Download/ { skip = 1; next } /^## / { skip = 0 } !skip' doc/release_notes.md > release_notes.tmp
+          mv release_notes.tmp doc/release_notes.md
+        fi
         # subject and body only, so a signed tag's signature stays out of the notes
         echo >> doc/release_notes.md
         git tag -l --format='%(contents:subject)%0a%0a%(contents:body)' ${GITHUB_REF_NAME} >> doc/release_notes.md
@@ -26,11 +31,14 @@ jobs:
     - uses: ncipollo/release-action@v1
       id: maker
       with:
-        # a tag like v1.10.1-rc1 makes a pre-release, to test the release build before the real tag
-        prerelease: ${{ contains(github.ref_name, '-') }}
+        # a tag like v1.10.1-rc1 makes a pre-release, to test the release build before the real tag;
+        # forks publish their -rpu tags (v1.10.1-rpu1) as normal releases
+        prerelease: ${{ contains(github.ref_name, '-') && !(github.repository != 'chiaki-ng/chiaki-ng' && contains(github.ref_name, '-rpu')) }}
         allowUpdates: true
         bodyFile: "${{ github.workspace }}/doc/release_notes.md"
-        token: "${{ secrets.RELEASE_PAT }}"
+        # forks have no RELEASE_PAT and publish with the workflow token;
+        # upstream keeps failing without it, since a release made with github.token triggers no workflows
+        token: "${{ github.repository != 'chiaki-ng/chiaki-ng' && (secrets.RELEASE_PAT || github.token) || secrets.RELEASE_PAT }}"
     outputs:
       upload_url: ${{ steps.maker.outputs.upload_url }}
 
@@ -355,10 +363,18 @@ jobs:
           install_name_tool -change @rpath/libSDL2-2.0.0.dylib @executable_path/libSDL2-2.0.0.dylib chiaki-ng.app/Contents/MacOS/chiaki || true
           install_name_tool -change /opt/homebrew/lib/libSDL2-2.0.0.dylib @executable_path/libSDL2-2.0.0.dylib chiaki-ng.app/Contents/MacOS/chiaki || true
           ln -s libvulkan.1.dylib chiaki-ng.app/Contents/Frameworks/vulkan
-          # tar keeps the bundle's symlinks, which an artifact upload alone would not
-          tar -czf chiaki-ng-macos_arm64-unsigned.tar.gz chiaki-ng.app
+          if [ "$GITHUB_REPOSITORY" = chiaki-ng/chiaki-ng ]; then
+            # tar keeps the bundle's symlinks, which an artifact upload alone would not
+            tar -czf chiaki-ng-macos_arm64-unsigned.tar.gz chiaki-ng.app
+          else
+            # forks have no Developer ID: ad-hoc sign, as the weekly build does for branches
+            codesign --force --entitlements gui/entitlements.xml --deep --sign - chiaki-ng.app
+            ./scripts/macos-dmg.sh chiaki-ng.app chiaki-ng-macos_arm64-Release.dmg
+            codesign --force --entitlements gui/entitlements.xml --deep --sign - chiaki-ng-macos_arm64-Release.dmg
+          fi
 
       - name: Hand the unsigned app to the signing job
+        if: github.repository == 'chiaki-ng/chiaki-ng'
         uses: actions/upload-artifact@v7
         with:
           name: chiaki-ng-macos_arm64-unsigned
@@ -366,8 +382,41 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Hand the ad-hoc signed DMG to the publishing job
+        if: github.repository != 'chiaki-ng/chiaki-ng'
+        uses: actions/upload-artifact@v4
+        with:
+          name: chiaki-ng-macos_arm64-adhoc
+          path: chiaki-ng-macos_arm64-Release.dmg
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-mac_arm64-fork:
+    name: Publish ad-hoc signed macOS arm64
+    # forks have no Developer ID; this job only uploads, so the build job keeps a read-only token
+    if: github.repository != 'chiaki-ng/chiaki-ng'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    needs: [create-release, build-mac_arm64_github]
+    steps:
+      - name: Get the ad-hoc signed DMG
+        uses: actions/download-artifact@v4
+        with:
+          name: chiaki-ng-macos_arm64-adhoc
+
+      - name: Upload chiaki-ng Artifact
+        uses: nanoufo/action-upload-artifacts-and-release-assets@v2
+        with:
+          path: |
+            chiaki-ng-macos_arm64-Release.dmg
+          if-no-files-found: error
+          upload-release-files: true
+          release-upload-url: ${{ needs.create-release.outputs.upload_url }}
+
   sign-mac_arm64:
     name: Sign and notarize macOS arm64
+    if: github.repository == 'chiaki-ng/chiaki-ng'
     runs-on: macos-15
     # The Developer ID certificate and notary key are secrets of this environment, which only serves
     # v* tags (only the repository admin can create those); the build job above never sees them
