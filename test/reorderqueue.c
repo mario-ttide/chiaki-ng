@@ -222,11 +222,50 @@ static MunitResult test_reorder_queue_drop(const MunitParameter params[], void *
 	return MUNIT_OK;
 }
 
+static MunitResult test_reorder_queue_16_wrap(const MunitParameter params[], void *test_user)
+{
+	ChiakiReorderQueue queue;
+	ChiakiErrorCode err = chiaki_reorder_queue_init_16(&queue, 2, 0xfffe);
+	munit_assert_int(err, ==, CHIAKI_ERR_SUCCESS);
+	chiaki_reorder_queue_set_drop_strategy(&queue, CHIAKI_REORDER_QUEUE_DROP_STRATEGY_BEGIN);
+
+	DropRecord drop_record = { 0 };
+	chiaki_reorder_queue_set_drop_cb(&queue, drop, &drop_record);
+
+	// 0xfffe is missing, so the queue holds 0xfffe..0xffff and its end wraps around to 0
+	chiaki_reorder_queue_push(&queue, 0xffff, (void *)0);
+	munit_assert_uint64(chiaki_reorder_queue_count(&queue), ==, 2);
+
+	// a packet at the wrapped end of the queue is added, not dropped
+	chiaki_reorder_queue_push(&queue, 0, (void *)1);
+	munit_assert(!drop_record.failed);
+	munit_assert_uint64(drop_record.count[1], ==, 0);
+	munit_assert_uint64(chiaki_reorder_queue_count(&queue), ==, 3);
+
+	uint64_t seq_num = 0;
+	void *user = NULL;
+	munit_assert(chiaki_reorder_queue_peek(&queue, 2, &seq_num, &user));
+	munit_assert_uint64(seq_num, ==, 0);
+	munit_assert_uint64((uint64_t)(size_t)user, ==, 1);
+
+	chiaki_reorder_queue_fini(&queue);
+
+	return MUNIT_OK;
+}
+
 
 MunitTest tests_reorder_queue[] = {
 	{
 		"/reorder_queue_16",
 		test_reorder_queue_16,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
+	{
+		"/reorder_queue_16_wrap",
+		test_reorder_queue_16_wrap,
 		NULL,
 		NULL,
 		MUNIT_TEST_OPTION_NONE,

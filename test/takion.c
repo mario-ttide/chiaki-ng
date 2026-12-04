@@ -16,6 +16,7 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 #endif
 
 
@@ -210,6 +211,9 @@ typedef struct takion_teardown_test_t
 	ChiakiCond cond;
 	bool connected;
 	bool disconnected;
+	uint16_t *av_indices;
+	size_t av_indices_size;
+	size_t av_count;
 } TakionTeardownTest;
 
 static void takion_teardown_test_cb(ChiakiTakionEvent *event, void *user)
@@ -220,6 +224,12 @@ static void takion_teardown_test_cb(ChiakiTakionEvent *event, void *user)
 		test->connected = true;
 	else if(event->type == CHIAKI_TAKION_EVENT_TYPE_DISCONNECT)
 		test->disconnected = true;
+	else if(event->type == CHIAKI_TAKION_EVENT_TYPE_AV && event->av->is_video)
+	{
+		if(test->av_count < test->av_indices_size)
+			test->av_indices[test->av_count] = event->av->packet_index;
+		test->av_count++;
+	}
 	chiaki_cond_broadcast(&test->cond);
 	chiaki_mutex_unlock(&test->mutex);
 }
@@ -242,14 +252,13 @@ static void takion_test_write_header(uint8_t *buf, uint32_t tag, uint8_t chunk_t
 	buf[1 + 0xc] = chunk_type;
 	*((chiaki_unaligned_uint16_t *)(buf + 1 + 0xe)) = htons((uint16_t)(payload_size + 4));
 }
-#endif
 
-static MunitResult test_takion_send_after_receive_error(const MunitParameter params[], void *user)
+/**
+ * Connect test->takion to a fake console: a UDP socket on localhost that completes the Takion handshake.
+ * @return the fake console's socket
+ */
+static int takion_test_connect(TakionTeardownTest *test, struct sockaddr_in *client_addr, socklen_t *client_addr_len)
 {
-#ifdef _WIN32
-	return MUNIT_SKIP;
-#else
-	// Fake console: a UDP socket on localhost that completes the Takion handshake
 	int peer = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 	munit_assert_int(peer, >=, 0);
 	struct timeval tv = { .tv_sec = 5, .tv_usec = 0 };
@@ -261,25 +270,23 @@ static MunitResult test_takion_send_after_receive_error(const MunitParameter par
 	socklen_t peer_addr_len = sizeof(peer_addr);
 	munit_assert_int(getsockname(peer, (struct sockaddr *)&peer_addr, &peer_addr_len), ==, 0);
 
-	TakionTeardownTest test = { 0 };
-	munit_assert_int(chiaki_mutex_init(&test.mutex, false), ==, CHIAKI_ERR_SUCCESS);
-	munit_assert_int(chiaki_cond_init(&test.cond), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_int(chiaki_mutex_init(&test->mutex, false), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_int(chiaki_cond_init(&test->cond), ==, CHIAKI_ERR_SUCCESS);
 
 	ChiakiTakionConnectInfo info = { 0 };
 	info.log = get_test_log();
 	info.sa = (struct sockaddr *)&peer_addr;
 	info.sa_len = sizeof(peer_addr);
 	info.cb = takion_teardown_test_cb;
-	info.cb_user = &test;
+	info.cb_user = test;
 	info.enable_crypt = false;
 	info.protocol_version = 12;
 	info.close_socket = false; // the caller owns the socket (like Senkusha on a PSN connection), so later sends reach the send buffer
-	munit_assert_int(chiaki_takion_connect(&test.takion, &info, NULL), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_int(chiaki_takion_connect(&test->takion, &info, NULL), ==, CHIAKI_ERR_SUCCESS);
 
 	uint8_t buf[0x100];
-	struct sockaddr_in client_addr;
-	socklen_t client_addr_len = sizeof(client_addr);
-	ssize_t r = recvfrom(peer, buf, sizeof(buf), 0, (struct sockaddr *)&client_addr, &client_addr_len);
+	*client_addr_len = sizeof(*client_addr);
+	ssize_t r = recvfrom(peer, buf, sizeof(buf), 0, (struct sockaddr *)client_addr, client_addr_len);
 	munit_assert_int(r, ==, 1 + 0x10 + 0x10); // INIT
 	uint32_t tag_local = ntohl(*((chiaki_unaligned_uint32_t *)(buf + 1 + 0x10)));
 
@@ -291,19 +298,43 @@ static MunitResult test_takion_send_after_receive_error(const MunitParameter par
 	*((chiaki_unaligned_uint16_t *)(pl + 8)) = htons(0x64);
 	*((chiaki_unaligned_uint16_t *)(pl + 0xa)) = htons(0x64);
 	*((chiaki_unaligned_uint32_t *)(pl + 0xc)) = htonl(0x1337);
-	munit_assert_int(sendto(peer, init_ack, sizeof(init_ack), 0, (struct sockaddr *)&client_addr, client_addr_len), ==, sizeof(init_ack));
+	munit_assert_int(sendto(peer, init_ack, sizeof(init_ack), 0, (struct sockaddr *)client_addr, *client_addr_len), ==, sizeof(init_ack));
 
 	r = recvfrom(peer, buf, sizeof(buf), 0, NULL, NULL);
 	munit_assert_int(r, ==, 1 + 0x10 + 0x20); // COOKIE
 
 	uint8_t cookie_ack[1 + 0x10];
 	takion_test_write_header(cookie_ack, tag_local, 0xb, 0);
-	munit_assert_int(sendto(peer, cookie_ack, sizeof(cookie_ack), 0, (struct sockaddr *)&client_addr, client_addr_len), ==, sizeof(cookie_ack));
+	munit_assert_int(sendto(peer, cookie_ack, sizeof(cookie_ack), 0, (struct sockaddr *)client_addr, *client_addr_len), ==, sizeof(cookie_ack));
 
-	chiaki_mutex_lock(&test.mutex);
-	munit_assert_int(chiaki_cond_timedwait_pred(&test.cond, &test.mutex, 5000, takion_teardown_test_connected, &test), ==, CHIAKI_ERR_SUCCESS);
-	chiaki_mutex_unlock(&test.mutex);
+	chiaki_mutex_lock(&test->mutex);
+	munit_assert_int(chiaki_cond_timedwait_pred(&test->cond, &test->mutex, 5000, takion_teardown_test_connected, test), ==, CHIAKI_ERR_SUCCESS);
+	chiaki_mutex_unlock(&test->mutex);
 
+	return peer;
+}
+
+static void takion_test_close(TakionTeardownTest *test, int peer)
+{
+	chiaki_takion_close(&test->takion);
+	CHIAKI_SOCKET_CLOSE(test->takion.sock);
+	CHIAKI_SOCKET_CLOSE(peer);
+	chiaki_cond_fini(&test->cond);
+	chiaki_mutex_fini(&test->mutex);
+}
+#endif
+
+static MunitResult test_takion_send_after_receive_error(const MunitParameter params[], void *user)
+{
+#ifdef _WIN32
+	return MUNIT_SKIP;
+#else
+	TakionTeardownTest test = { 0 };
+	struct sockaddr_in client_addr;
+	socklen_t client_addr_len;
+	int peer = takion_test_connect(&test, &client_addr, &client_addr_len);
+
+	uint8_t buf[1];
 	// An empty datagram makes recv() return 0, so the Takion receive loop ends with an error
 	munit_assert_int(sendto(peer, buf, 0, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, 0);
 
@@ -315,13 +346,120 @@ static MunitResult test_takion_send_after_receive_error(const MunitParameter par
 	uint8_t msg[8] = { 0 };
 	ChiakiErrorCode err = chiaki_takion_send_message_data(&test.takion, 1, 1, msg, sizeof(msg), NULL);
 
-	chiaki_takion_close(&test.takion);
-	CHIAKI_SOCKET_CLOSE(test.takion.sock);
-	CHIAKI_SOCKET_CLOSE(peer);
-	chiaki_cond_fini(&test.cond);
-	chiaki_mutex_fini(&test.mutex);
+	takion_test_close(&test, peer);
 
 	munit_assert_int(err, ==, CHIAKI_ERR_DISCONNECTED);
+	return MUNIT_OK;
+#endif
+}
+
+#ifndef _WIN32
+static bool takion_av_reorder_test_all_received(void *user)
+{
+	TakionTeardownTest *test = user;
+	return test->av_count >= test->av_indices_size;
+}
+
+typedef struct takion_av_reorder_test_gap_t
+{
+	size_t begin; // offset from the first index
+	size_t count;
+} TakionAVReorderTestGap;
+
+static bool takion_av_reorder_test_is_missing(size_t i, const TakionAVReorderTestGap *gaps, size_t gaps_count)
+{
+	for(size_t j=0; j<gaps_count; j++)
+	{
+		if(i >= gaps[j].begin && i < gaps[j].begin + gaps[j].count)
+			return true;
+	}
+	return false;
+}
+
+/**
+ * Send packets_count video packets starting at index_begin, leaving out the gaps,
+ * and check that every packet sent is delivered once and in order.
+ * The burst is far bigger than the video reorder queue, so the queue fills up behind the
+ * missing packets long before the reorder timeout.
+ */
+static void takion_av_reorder_test_run(uint16_t index_begin, size_t packets_count, const TakionAVReorderTestGap *gaps, size_t gaps_count)
+{
+	TakionTeardownTest test = { 0 };
+	test.av_indices_size = 0;
+	for(size_t i=0; i<packets_count; i++)
+	{
+		if(!takion_av_reorder_test_is_missing(i, gaps, gaps_count))
+			test.av_indices_size++;
+	}
+	test.av_indices = calloc(test.av_indices_size, sizeof(uint16_t));
+	munit_assert_not_null(test.av_indices);
+
+	struct sockaddr_in client_addr;
+	socklen_t client_addr_len;
+	int peer = takion_test_connect(&test, &client_addr, &client_addr_len);
+
+	uint8_t packet[1 + CHIAKI_TAKION_V12_AV_HEADER_SIZE_VIDEO + 8] = { 0 };
+	packet[0] = 2; // video
+	const uint32_t unit_index = 1; // the first packet sent is unit 1, so the queue starts at index_begin
+	const uint32_t dword_2 = (unit_index << 0x15) | (0x7ff << 0xa);
+	*((chiaki_unaligned_uint32_t *)(packet + 1 + 4)) = htonl(dword_2);
+
+	size_t sent = 0;
+	for(size_t i=0; i<packets_count; i++)
+	{
+		if(takion_av_reorder_test_is_missing(i, gaps, gaps_count))
+			continue;
+		*((chiaki_unaligned_uint16_t *)(packet + 1)) = htons((uint16_t)(index_begin + i));
+		munit_assert_int(sendto(peer, packet, sizeof(packet), 0, (struct sockaddr *)&client_addr, client_addr_len), ==, sizeof(packet));
+		// Pause briefly now and then so a small default socket receive buffer doesn't overflow
+		if(++sent % 128 == 0)
+		{
+			struct timespec pause = { .tv_sec = 0, .tv_nsec = 200000 };
+			nanosleep(&pause, NULL);
+		}
+	}
+
+	chiaki_mutex_lock(&test.mutex);
+	munit_assert_int(chiaki_cond_timedwait_pred(&test.cond, &test.mutex, 5000, takion_av_reorder_test_all_received, &test), ==, CHIAKI_ERR_SUCCESS);
+	chiaki_mutex_unlock(&test.mutex);
+
+	takion_test_close(&test, peer);
+
+	munit_assert_size(test.av_count, ==, test.av_indices_size);
+	size_t received = 0;
+	for(size_t i=0; i<packets_count; i++)
+	{
+		if(takion_av_reorder_test_is_missing(i, gaps, gaps_count))
+			continue;
+		munit_assert_uint16(test.av_indices[received], ==, (uint16_t)(index_begin + i));
+		received++;
+	}
+	free(test.av_indices);
+}
+#endif
+
+// Both tests start close to the end of the 16 bit index space, so the indices wrap around
+
+static MunitResult test_takion_av_reorder_queue_full_one_gap(const MunitParameter params[], void *user)
+{
+#ifdef _WIN32
+	return MUNIT_SKIP;
+#else
+	const TakionAVReorderTestGap gaps[] = { { 0, 1 } };
+	takion_av_reorder_test_run(0xfc00, 2000, gaps, sizeof(gaps) / sizeof(gaps[0]));
+	return MUNIT_OK;
+#endif
+}
+
+static MunitResult test_takion_av_reorder_queue_full_gap_and_burst(const MunitParameter params[], void *user)
+{
+#ifdef _WIN32
+	return MUNIT_SKIP;
+#else
+	// While the first packet is still missing, a burst of 30 packets is lost across the end of
+	// the queue, so the next packet lands 30 slots past it.
+	const TakionAVReorderTestGap gaps[] = { { 0, 1 }, { 1010, 30 } };
+	takion_av_reorder_test_run(0xfc00, 2000, gaps, sizeof(gaps) / sizeof(gaps[0]));
 	return MUNIT_OK;
 #endif
 }
@@ -354,6 +492,22 @@ MunitTest tests_takion[] = {
 	{
 		"/send_after_receive_error",
 		test_takion_send_after_receive_error,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
+	{
+		"/av_reorder_queue_full_one_gap",
+		test_takion_av_reorder_queue_full_one_gap,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
+	{
+		"/av_reorder_queue_full_gap_and_burst",
+		test_takion_av_reorder_queue_full_gap_and_burst,
 		NULL,
 		NULL,
 		MUNIT_TEST_OPTION_NONE,
