@@ -140,6 +140,7 @@ public:
 
     bool isStreamWindowAdjustable() { return is_stream_window_adjustable; }
     void setStreamWindowAdjustable(bool adjustable) { is_stream_window_adjustable = adjustable; }
+    void keepWindowOnNextSessionEnd() { keep_window_on_next_session_end = true; }
 
     QmlBackend *getBackend();
 
@@ -336,6 +337,7 @@ private:
     uint64_t pending_frame_stored_us = 0;
     mutable QMutex pending_frame_age_mutex;
     bool startup_warmup_preserve_next_session_change = false;
+    bool keep_window_on_next_session_end = false;
 
     pl_cache placebo_cache = {};
     pl_log placebo_log = {};

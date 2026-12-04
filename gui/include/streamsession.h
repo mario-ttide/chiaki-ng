@@ -28,6 +28,12 @@
 #endif
 
 #include "exception.h"
+
+// Part of the disconnect reason a PS5 sends when it cannot capture video at the
+// requested profile, e.g. 1440p/2160p on a console without the Remote Play
+// unlocker. The full reason is "Nagare did not init! AvCap failed to initialize
+// video: [InitResult:-6]", so match it anywhere in the string.
+#define CHIAKI_AVCAP_INIT_FAILED_REASON_MARKER "AvCap failed to initialize video"
 #include "sessionlog.h"
 #include "controllermanager.h"
 #include "settings.h"

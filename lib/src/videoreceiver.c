@@ -140,6 +140,20 @@ CHIAKI_EXPORT void chiaki_video_receiver_stream_info(ChiakiVideoReceiver *video_
 		CHIAKI_LOGI(video_receiver->log, "  %zu: %ux%u", i, profile->width, profile->height);
 		//chiaki_log_hexdump(video_receiver->log, CHIAKI_LOG_DEBUG, profile->header, profile->header_sz);
 	}
+
+	const ChiakiConnectVideoProfile *requested = &video_receiver->session->connect_info.video_profile;
+	bool requested_found = false;
+	for(size_t i=0; i<video_receiver->profiles_count; i++)
+	{
+		if(video_receiver->profiles[i].width == requested->width && video_receiver->profiles[i].height == requested->height)
+		{
+			requested_found = true;
+			break;
+		}
+	}
+	if(!requested_found)
+		CHIAKI_LOGW(video_receiver->log, "Console answered with a different resolution than the requested %ux%u (Remote Play unlocker not active?)",
+				requested->width, requested->height);
 }
 
 CHIAKI_EXPORT void chiaki_video_receiver_av_packet(ChiakiVideoReceiver *video_receiver, ChiakiTakionAVPacket *packet)

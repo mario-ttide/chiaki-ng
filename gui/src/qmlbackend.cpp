@@ -1168,7 +1168,21 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         if (session != session_for_connections)
             return;
 
-        if (chiaki_quit_reason_is_error(reason)) {
+        // A stock PS5 refuses 1440p/2160p when the Remote Play unlocker is not
+        // loaded. Reconnect once at 1080p instead of failing. The height check
+        // also stops a refusal at 1080p from looping.
+        const bool resolution_fallback = reason == CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_DISCONNECTED
+            && reason_str.contains(QStringLiteral(CHIAKI_AVCAP_INIT_FAILED_REASON_MARKER))
+            && session_info.video_profile.height > 1080;
+        if (resolution_fallback) {
+            qCWarning(chiakiGui).nospace() << "Console refused "
+                << session_info.video_profile.width << "x" << session_info.video_profile.height
+                << " (\"" << reason_str << "\"), Remote Play unlocker probably not loaded. Retrying at 1920x1080";
+            session_info.video_profile.width = 1920;
+            session_info.video_profile.height = 1080;
+            // The session log opens its file without truncating, so a reused name would be overwritten
+            session_info.log_file = CreateLogFilename();
+        } else if (chiaki_quit_reason_is_error(reason)) {
             QString m = tr("Chiaki Session has quit") + ":\n" + chiaki_quit_reason_string(reason);
             if (!reason_str.isEmpty())
                 m += "\n" + tr("Reason") + ": \"" + reason_str + "\"";
@@ -1186,7 +1200,24 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         }
 
         teardownSession();
+        if (resolution_fallback)
+            window->keepWindowOnNextSessionEnd();
         emit sessionChanged(session);
+
+        if (resolution_fallback) {
+            // The session continues, so leave discovery off. startSession takes the sleep inhibit
+            // again and SystemdInhibit holds only one, so release this one rather than leak it.
+            sleep_inhibit->release();
+            QTimer::singleShot(0, this, [this] {
+                createSession(session_info);
+                if (session)
+                    return;
+                // The reconnect failed before a session started: finish the session end skipped above
+                emit sessionChanged(nullptr);
+                setDiscoveryEnabled(true);
+            });
+            return;
+        }
 
         sleep_inhibit->release();
         setDiscoveryEnabled(true);
