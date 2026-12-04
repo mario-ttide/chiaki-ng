@@ -301,6 +301,8 @@ class StreamSession : public QObject
 		QAtomicInteger<bool> mic_active = true;
 		QMap<Qt::Key, int> key_map;
 		QElapsedTimer connect_timer;
+		// set while a failed connect waits to retry, so Stop() can end the session at once
+		QAtomicInteger<bool> session_retry_pending = false;
 
 		void StartAudioOutDrainThread();
 		void StopAudioOutDrainThread();

@@ -834,6 +834,16 @@ void StreamSession::Stop()
 {
 	mic_active.storeRelaxed(false);
 	chiaki_session_stop(&session);
+	// No session thread runs while a retry waits, so nothing else would report the stop
+	// until the retry timer fires seconds later
+	if(session_retry_pending.testAndSetOrdered(true, false))
+	{
+		QMetaObject::invokeMethod(this, [this]() {
+			connected = false;
+			emit ConnectedChanged();
+			emit SessionQuit(CHIAKI_QUIT_REASON_STOPPED, QString());
+		}, Qt::QueuedConnection);
+	}
 }
 
 void StreamSession::GoToBed()
@@ -2397,7 +2407,12 @@ void StreamSession::Event(ChiakiEvent *event)
 				&& strstr(event->quit.reason_str, CHIAKI_AVCAP_INIT_FAILED_REASON_MARKER);
 			if(!connected && !holepunch_session && !avcap_refused && chiaki_quit_reason_is_error(event->quit.reason) && connect_timer.elapsed() < SESSION_RETRY_SECONDS * 1000)
 			{
-				QTimer::singleShot(SESSION_RETRY_SECONDS / 3, this, &StreamSession::Start);
+				session_retry_pending.storeRelease(true);
+				QTimer::singleShot(SESSION_RETRY_SECONDS * 1000 / 3, this, [this]() {
+					// Stop() may have ended the session while the retry waited
+					if(session_retry_pending.testAndSetOrdered(true, false))
+						Start();
+				});
 				return;
 			}
 			connected = false;
