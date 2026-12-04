@@ -593,6 +593,9 @@ void QmlBackend::resumeFromSleep()
     if (resume_session) {
         qCInfo(chiakiGui) << "Resuming session...";
         resume_session = false;
+        // Ending the session restored the normal window; re-apply the window type the
+        // user chose, as connectToHost does.
+        emit windowTypeUpdated(settings->GetWindowType());
         if(session_info.duid.isEmpty())
         {
             createSession({
