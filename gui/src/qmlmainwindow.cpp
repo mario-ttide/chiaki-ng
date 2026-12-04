@@ -3026,8 +3026,11 @@ void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, q
             if (direct_pending_frame) {
                 av_frame_free(&direct_pending_frame);
                 dropped_frames_current.fetchAndAddRelaxed(1);
+                logDroppedFrameReason("direct_replace", static_cast<qint64>(chiaki_time_now_monotonic_us()), direct_pending_frame_pts,
+                                      "replaced unrendered direct frame");
             }
             direct_pending_frame = frame.frame;
+            direct_pending_frame_pts = frame.pts;
         }
         if (!startup_warmup_frame_active)
             startup_first_real_frame_queued_pending_visibility.storeRelease(1);
@@ -6755,9 +6758,10 @@ void QmlMainWindow::render()
     const double present_interval_s = refresh_interval_s;
     const bool stream_active = stream_session_active.loadAcquire() != 0;
     const bool timer_owned_playback = stream_active && mixer_active;
-    const double present_submit_interval_s = timer_owned_playback
-        ? present_interval_s
-        : stream_interval_s;
+    // Direct mode renders each frame as it arrives; FIFO vsync caps presentation.
+    const double present_submit_interval_s = bypass_frame_queue
+        ? 0.0
+        : (timer_owned_playback ? present_interval_s : stream_interval_s);
     const qint64 present_interval_us = static_cast<qint64>(qMax(1.0, vsync_duration * 1000000.0) + 0.5);
     const bool pending_overflow_waiting = hasPendingFrameOverflow();
     const bool pending_frame_waiting = snapshotQueueDepth() >= effectiveQueueDepthLimit() || hasPendingFrame();
@@ -7137,7 +7141,9 @@ void QmlMainWindow::render()
                                                             pending_frame_waiting,
                                                             pending_overflow_waiting,
                                                             present_interval_us,
-                                                            static_cast<qint64>(qMax(1.0, present_submit_interval_s * 1000000.0) + 0.5));
+                                                            present_submit_interval_s > 0.0
+                                                                ? static_cast<qint64>(qMax(1.0, present_submit_interval_s * 1000000.0) + 0.5)
+                                                                : 0);
             if (async_enqueued) {
                 async_present_completion = true;
                 present_complete_us = submit_ready_us;
