@@ -48,6 +48,7 @@
 #include <QThread>
 #include <QWaitCondition>
 #include <QAtomicInteger>
+#include <QSize>
 #if CHIAKI_GUI_ENABLE_SPEEX
 #include <QQueue>
 #include <speex/speex_echo.h>
@@ -129,6 +130,8 @@ class SdeckHapticsWorker;
 		uint dpad_touch_shortcut2;
 		uint dpad_touch_shortcut3;
 		uint dpad_touch_shortcut4;
+		// requested size the console refused before this 1080p retry; empty = no fallback
+		QSize resolution_fallback_from;
 
 	StreamSessionConnectInfo() {}
 	StreamSessionConnectInfo(
@@ -165,6 +168,7 @@ class StreamSession : public QObject
 	Q_PROPERTY(bool muted READ GetMuted WRITE SetMuted NOTIFY MutedChanged)
 	Q_PROPERTY(bool cantDisplay READ GetCantDisplay NOTIFY CantDisplayChanged)
 	Q_PROPERTY(int framesLost READ GetFramesLost NOTIFY FramesLostChanged)
+	Q_PROPERTY(QSize resolutionFallbackFrom READ GetResolutionFallbackFrom CONSTANT)
 
 	private:
 		SessionLog log;
@@ -177,6 +181,7 @@ class StreamSession : public QObject
 		bool port_guessing_enabled;
 		int port_guess_count;
 		int port_guess_socket_count;
+		QSize resolution_fallback_from;
 #ifdef Q_OS_MACOS
 		bool mic_authorization;
 #endif
@@ -355,6 +360,7 @@ class StreamSession : public QObject
 		void SetLoginPIN(const QString &pin);
 		void GoHome();
 		QString GetHost() { return host; }
+		QSize GetResolutionFallbackFrom() const { return resolution_fallback_from; }
 		bool GetConnected() { return connected; }
 		double GetMeasuredBitrate()	{ return measured_bitrate; }
 		double GetAveragePacketLoss()	{ return average_packet_loss; }

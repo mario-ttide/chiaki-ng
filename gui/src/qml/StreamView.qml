@@ -303,149 +303,43 @@ Item {
         }
     }
 
-    Component {
-        id: streamStatsContent
-        Item {
-            id: streamStatsContentRoot
-            anchors.fill: parent
-            ColumnLayout {
-                anchors {
-                    right: parent.right
-                    verticalCenter: parent.verticalCenter
-                    rightMargin: 5
-                }
+    Label {
+        id: resolutionFallbackBanner
+        readonly property size fallbackFrom: Chiaki.session ? Chiaki.session.resolutionFallbackFrom : Qt.size(0, 0)
+        readonly property bool active: fallbackFrom.width > 0 && Chiaki.window.streamResolution.width > 0
+        anchors {
+            horizontalCenter: parent.horizontalCenter
+            top: parent.top
+            topMargin: 40
+        }
+        topPadding: 14
+        bottomPadding: 14
+        leftPadding: 24
+        rightPadding: 24
+        font.pixelSize: 18
+        color: "white"
+        opacity: resolutionFallbackTimer.running ? 0.85 : 0.0
+        visible: opacity > 0
+        background: Rectangle {
+            radius: height / 2
+            color: Material.color(Material.Orange, Material.Shade900)
+        }
 
-                Label {
-                    Layout.alignment: Qt.AlignRight
-                    text: "Mbps"
-                    font.pixelSize: 18
-                    visible: Chiaki.session ? true : false
+        // keep the text while fading out, even if the session is gone by then
+        onActiveChanged: {
+            if (!active)
+                return;
+            text = qsTr("Console refused %1x%2, streaming at %3x%4. Remote Play unlocker not active?")
+                .arg(fallbackFrom.width).arg(fallbackFrom.height)
+                .arg(Chiaki.window.streamResolution.width).arg(Chiaki.window.streamResolution.height);
+            resolutionFallbackTimer.restart();
+        }
 
-                    Label {
-                        anchors {
-                            right: parent.left
-                            baseline: parent.baseline
-                            rightMargin: 5
-                        }
-                        text: parent.visible ? Chiaki.session.measuredBitrate.toFixed(1) : ""
-                        color: Material.accent
-                        font.bold: true
-                        font.pixelSize: 28
-                    }
-                }
+        Behavior on opacity { NumberAnimation { duration: 400 } }
 
-                Label {
-                    Layout.alignment: Qt.AlignRight
-                    text: qsTr("queue depth avg")
-                    font.pixelSize: 15
-                    opacity: Chiaki.session ? 1 : 0
-                    visible: opacity > 0
-
-                    Behavior on opacity { NumberAnimation { duration: 250 } }
-
-                    Label {
-                        anchors {
-                            right: parent.left
-                            baseline: parent.baseline
-                            rightMargin: 5
-                        }
-                        text: parent.visible ? Chiaki.window.queueDepthAverage.toFixed(1) : ""
-                        font.bold: true
-                        color: "#90caf9"
-                        font.pixelSize: 18
-                    }
-                }
-
-                Label {
-                    Layout.alignment: Qt.AlignRight
-                    text: qsTr("pending frame age")
-                    font.pixelSize: 15
-                    opacity: Chiaki.session ? 1 : 0
-                    visible: opacity > 0
-
-                    Behavior on opacity { NumberAnimation { duration: 250 } }
-
-                    Label {
-                        anchors {
-                            right: parent.left
-                            baseline: parent.baseline
-                            rightMargin: 5
-                        }
-                        text: parent.visible ? qsTr("%1 ms").arg((Chiaki.window.pendingFrameAge * 1000.0).toFixed(0)) : ""
-                        font.bold: true
-                        color: "#90caf9"
-                        font.pixelSize: 18
-                    }
-                }
-
-                Label {
-                    Layout.alignment: Qt.AlignRight
-                    id: statsPacketLossLabel
-                    text: qsTr("packet loss")
-                    font.pixelSize: 15
-                    opacity: Chiaki.session ? 1 : 0
-                    visible: opacity > 0
-
-                    Behavior on opacity { NumberAnimation { duration: 250 } }
-
-                    Label {
-                        anchors {
-                            right: parent.left
-                            baseline: parent.baseline
-                            rightMargin: 5
-                        }
-                        text: parent.visible ? "%1<font size=\"1\">%</font>".arg((((Chiaki.session && isFinite(Chiaki.session.averagePacketLoss)) ? Chiaki.session.averagePacketLoss : 0) * 100).toFixed(1)) : ""
-                        font.bold: true
-                        color: "#ef9a9a"
-                        font.pixelSize: 18
-                    }
-                }
-
-                Label {
-                    Layout.alignment: Qt.AlignRight
-                    text: qsTr("dropped frames")
-                    font.pixelSize: 15
-                    opacity: Chiaki.session ? 1 : 0
-                    visible: opacity > 0
-
-                    Behavior on opacity { NumberAnimation { duration: 250 } }
-
-                    Label {
-                        id: statsDroppedFramesLabel
-                        anchors {
-                            right: parent.left
-                            baseline: parent.baseline
-                            rightMargin: 5
-                        }
-                        text: parent.visible ? Chiaki.window.droppedFrames : ""
-                        color: "#ef9a9a"
-                        font.bold: true
-                        font.pixelSize: 18
-                    }
-                }
-
-                Label {
-                    Layout.alignment: Qt.AlignRight
-                    text: qsTr("lost frames")
-                    font.pixelSize: 15
-                    opacity: Chiaki.session ? 1 : 0
-                    visible: opacity > 0
-
-                    Behavior on opacity { NumberAnimation { duration: 250 } }
-
-                    Label {
-                        anchors {
-                            right: parent.left
-                            baseline: parent.baseline
-                            rightMargin: 5
-                        }
-                        text: parent.visible ? ((Chiaki.session && isFinite(Chiaki.session.framesLost)) ? Chiaki.session.framesLost : 0) : ""
-                        color: "#ef9a9a"
-                        font.bold: true
-                        font.pixelSize: 18
-                    }
-                }
-            }
+        Timer {
+            id: resolutionFallbackTimer
+            interval: 8000
         }
     }
 
@@ -791,6 +685,7 @@ Item {
                 }
 
                 RowLayout {
+                    id: menuStatsRow
                     anchors {
                         right: parent.right
                         top: parent.bottom
@@ -840,6 +735,42 @@ Item {
                             font.pixelSize: 18
                         }
                     }
+
+                    Label {
+                        Layout.leftMargin: menuResolutionLabel.width + 6
+                        text: qsTr("resolution")
+                        font.pixelSize: 15
+                        opacity: parent.visible && Chiaki.window.streamResolution.width > 0 ? 1.0 : 0.0
+                        visible: opacity
+
+                        Behavior on opacity { NumberAnimation { duration: 250 } }
+
+                        Label {
+                            id: menuResolutionLabel
+                            anchors {
+                                right: parent.left
+                                baseline: parent.baseline
+                                rightMargin: 5
+                            }
+                            text: "%1x%2".arg(Chiaki.window.streamResolution.width).arg(Chiaki.window.streamResolution.height)
+                            color: "#90caf9"
+                            font.bold: true
+                            font.pixelSize: 18
+                        }
+                    }
+                }
+
+                Label {
+                    anchors {
+                        right: parent.right
+                        top: menuStatsRow.bottom
+                        topMargin: 8
+                    }
+                    readonly property size fallbackFrom: Chiaki.session ? Chiaki.session.resolutionFallbackFrom : Qt.size(0, 0)
+                    visible: fallbackFrom.width > 0
+                    text: qsTr("Fallback from %1x%2: Remote Play unlocker not active?").arg(fallbackFrom.width).arg(fallbackFrom.height)
+                    color: "#ffcc80"
+                    font.pixelSize: 15
                 }
             }
         }

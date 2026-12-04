@@ -67,6 +67,7 @@ class QmlMainWindow : public QWindow
     Q_PROPERTY(int runtimeRendererBackend READ runtimeRendererBackend CONSTANT)
     Q_PROPERTY(double queueDepthAverage READ queueDepthAverage NOTIFY queueDepthAverageChanged)
     Q_PROPERTY(double pendingFrameAge READ pendingFrameAge NOTIFY pendingFrameAgeChanged)
+    Q_PROPERTY(QSize streamResolution READ streamResolution NOTIFY streamResolutionChanged)
 
 public:
     enum class UpdateRequestReason {
@@ -109,6 +110,7 @@ public:
     void setSettings(Settings *new_settings);
 
     bool hasVideo() const;
+    QSize streamResolution() const { return stream_resolution; }
     int droppedFrames() const;
     void increaseDroppedFrames();
 
@@ -172,6 +174,7 @@ public slots:
 
 signals:
     void hasVideoChanged();
+    void streamResolutionChanged();
     void droppedFramesChanged();
     void keepVideoChanged();
     void videoModeChanged();
@@ -280,6 +283,8 @@ private:
     bool effectiveFrameMixerEnabled(const struct pl_render_params *render_params = nullptr) const;
     bool configuredFrameMixerEnabledForScheduling() const;
     bool has_video = false;
+    // size of the last real decoded frame; empty until one arrives
+    QSize stream_resolution;
     struct pl_queue_params qparams;
     struct pl_frame_mix frame_mix;
     // frame_mix points at frames owned by placebo_queue, and pl_queue_reset frees them, so

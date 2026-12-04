@@ -393,6 +393,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	port_guessing_enabled = connect_info.port_guessing_enabled;
 	port_guess_count = connect_info.port_guess_count;
 	port_guess_socket_count = connect_info.port_guess_socket_count;
+	resolution_fallback_from = connect_info.resolution_fallback_from;
 #ifdef Q_OS_MACOS
 	mic_authorization = false;
 #endif

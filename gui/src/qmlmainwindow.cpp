@@ -140,7 +140,7 @@ public:
         panelLayout->setContentsMargins(14, 12, 14, 12);
         panelLayout->setSpacing(8);
 
-        auto makeRow = [panelLayout](const QString &title, const QColor &valueColor, QFont titleFont, QFont valueFont, QLabel *&valueLabel) {
+        auto makeRow = [panelLayout](const QString &title, const QColor &valueColor, QFont titleFont, QFont valueFont, QLabel *&valueLabel, QLabel **titleOut = nullptr) {
             auto *row = new QWidget(panelLayout->parentWidget());
             auto *rowLayout = new QHBoxLayout(row);
             rowLayout->setContentsMargins(0, 0, 0, 0);
@@ -155,6 +155,8 @@ public:
             value->setStyleSheet(QStringLiteral("color: %1;").arg(valueColor.name()));
             value->setTextInteractionFlags(Qt::NoTextInteraction);
             valueLabel = value;
+            if (titleOut)
+                *titleOut = titleLabel;
             rowLayout->addWidget(titleLabel);
             rowLayout->addWidget(value, 1);
             panelLayout->addWidget(row);
@@ -168,6 +170,7 @@ public:
         valueFont.setBold(true);
 
         bitrateRow = makeRow(tr("Mbps"), QColor(QStringLiteral("#00a7ff")), titleFont, valueFont, bitrateValue);
+        resolutionRow = makeRow(tr("resolution"), QColor(QStringLiteral("#90caf9")), titleFont, valueFont, resolutionValue, &resolutionTitle);
         queueRow = makeRow(tr("queue depth avg"), QColor(QStringLiteral("#90caf9")), titleFont, valueFont, queueDepthValue);
         pendingRow = makeRow(tr("pending frame age"), QColor(QStringLiteral("#90caf9")), titleFont, valueFont, pendingAgeValue);
         packetLossRow = makeRow(tr("packet loss"), QColor(QStringLiteral("#ef9a9a")), titleFont, valueFont, packetLossValue);
@@ -177,6 +180,7 @@ public:
         outer->addWidget(panel, 0, Qt::AlignRight | Qt::AlignVCenter);
 
         connect(owner, &QmlMainWindow::queueDepthAverageChanged, this, &StatsOverlayWidget::refresh);
+        connect(owner, &QmlMainWindow::streamResolutionChanged, this, &StatsOverlayWidget::refresh);
         connect(owner, &QmlMainWindow::pendingFrameAgeChanged, this, &StatsOverlayWidget::refresh);
         connect(owner, &QmlMainWindow::droppedFramesChanged, this, &StatsOverlayWidget::refresh);
         if (backend) {
@@ -250,6 +254,21 @@ public:
         else
             bitrateValue->clear();
 
+        const QSize resolution = owner ? owner->streamResolution() : QSize();
+        resolutionRow->setVisible(hasSession && !resolution.isEmpty());
+        if (hasSession && !resolution.isEmpty()) {
+            const bool fallback = session->GetResolutionFallbackFrom().width() > 0;
+            resolutionTitle->setText(fallback ? tr("resolution (fallback)") : tr("resolution"));
+            resolutionValue->setText(QStringLiteral("%1x%2").arg(resolution.width()).arg(resolution.height()));
+            // refresh runs for every frame; setStyleSheet repolishes the label even when nothing changed
+            if (fallback != resolutionValueFallbackStyle) {
+                resolutionValueFallbackStyle = fallback;
+                resolutionValue->setStyleSheet(QStringLiteral("color: %1;").arg(fallback ? QStringLiteral("#ffcc80") : QStringLiteral("#90caf9")));
+            }
+        } else {
+            resolutionValue->clear();
+        }
+
         queueRow->setVisible(true);
         queueDepthValue->setText(QString::number(owner ? owner->queueDepthAverage() : 0.0, 'f', 1));
         pendingRow->setVisible(true);
@@ -279,12 +298,17 @@ private:
     QPointer<QmlBackend> backend;
     QPointer<StreamSession> current_session;
     QWidget *bitrateRow = nullptr;
+    QWidget *resolutionRow = nullptr;
     QWidget *queueRow = nullptr;
     QWidget *pendingRow = nullptr;
     QWidget *packetLossRow = nullptr;
     QWidget *droppedFramesRow = nullptr;
     QWidget *lostFramesRow = nullptr;
     QLabel *bitrateValue = nullptr;
+    QLabel *resolutionTitle = nullptr;
+    QLabel *resolutionValue = nullptr;
+    // makeRow styles resolutionValue with the non-fallback color
+    bool resolutionValueFallbackStyle = false;
     QLabel *queueDepthValue = nullptr;
     QLabel *pendingAgeValue = nullptr;
     QLabel *packetLossValue = nullptr;
@@ -3020,6 +3044,14 @@ void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, q
     if (!frame.frame)
         return;
 
+    if (!startup_warmup_frame_active) {
+        const QSize decoded_size(frame.frame->width, frame.frame->height);
+        if (decoded_size != stream_resolution) {
+            stream_resolution = decoded_size;
+            emit streamResolutionChanged();
+        }
+    }
+
     if (bypass_frame_queue) {
         {
             QMutexLocker locker(&direct_frame_mutex);
@@ -5249,6 +5281,10 @@ renderer_backend_ready:
                 has_video = false;
                 setCursor(Qt::ArrowCursor);
                 emit hasVideoChanged();
+            }
+            if (!stream_resolution.isEmpty()) {
+                stream_resolution = QSize();
+                emit streamResolutionChanged();
             }
             startup_video_visible_pending.storeRelease(0);
         }

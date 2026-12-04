@@ -1181,6 +1181,7 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             qCWarning(chiakiGui).nospace() << "Console refused "
                 << session_info.video_profile.width << "x" << session_info.video_profile.height
                 << " (\"" << reason_str << "\"), Remote Play unlocker probably not loaded. Retrying at 1920x1080";
+            session_info.resolution_fallback_from = QSize(session_info.video_profile.width, session_info.video_profile.height);
             session_info.video_profile.width = 1920;
             session_info.video_profile.height = 1080;
             // The session log opens its file without truncating, so a reused name would be overwritten

@@ -380,6 +380,7 @@ Window {
             }
 
             RowLayout {
+                id: menuStatsRow
                 anchors {
                     right: parent.right
                     top: parent.bottom
@@ -429,6 +430,42 @@ Window {
                         font.pixelSize: 18
                     }
                 }
+
+                Label {
+                    Layout.leftMargin: menuResolutionLabel.width + 6
+                    text: qsTr("resolution")
+                    font.pixelSize: 15
+                    opacity: parent.visible && Chiaki.window.streamResolution.width > 0 ? 1.0 : 0.0
+                    visible: opacity
+
+                    Behavior on opacity { NumberAnimation { duration: 250 } }
+
+                    Label {
+                        id: menuResolutionLabel
+                        anchors {
+                            right: parent.left
+                            baseline: parent.baseline
+                            rightMargin: 5
+                        }
+                        text: "%1x%2".arg(Chiaki.window.streamResolution.width).arg(Chiaki.window.streamResolution.height)
+                        color: "#90caf9"
+                        font.bold: true
+                        font.pixelSize: 18
+                    }
+                }
+            }
+
+            Label {
+                anchors {
+                    right: parent.right
+                    top: menuStatsRow.bottom
+                    topMargin: 8
+                }
+                readonly property size fallbackFrom: Chiaki.session ? Chiaki.session.resolutionFallbackFrom : Qt.size(0, 0)
+                visible: fallbackFrom.width > 0
+                text: qsTr("Fallback from %1x%2: Remote Play unlocker not active?").arg(fallbackFrom.width).arg(fallbackFrom.height)
+                color: "#ffcc80"
+                font.pixelSize: 15
             }
         }
     }
