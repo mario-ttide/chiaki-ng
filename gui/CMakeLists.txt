@@ -93,6 +93,11 @@ add_executable(chiaki WIN32
 		${SOURCE_FILES}
 )
 target_include_directories(chiaki PRIVATE include)
+if(MINGW)
+	# MSVC marks executables as terminal server aware by default, GNU ld does not.
+	# Without the flag, CUDA hardware device creation crashed in nvcuda64.dll.
+	target_link_options(chiaki PRIVATE -Wl,--tsaware)
+endif()
 
 add_library(placebo-libav-impl src/libav_impl.c)
 target_link_libraries(placebo-libav-impl PkgConfig::LIBPLACEBO FFMPEG::avcodec FFMPEG::avutil FFMPEG::avformat)
